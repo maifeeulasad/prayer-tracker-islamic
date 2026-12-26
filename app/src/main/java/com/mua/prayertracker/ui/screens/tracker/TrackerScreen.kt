@@ -247,7 +247,10 @@ fun TrackerScreen(
         }
 
         if (guidedPrayerOpen) {
-            GuidedPrayerScreen(onClose = { guidedPrayerOpen = false })
+            GuidedPrayerScreen(
+                onClose = { guidedPrayerOpen = false },
+                onMarkUnits = { unitIds -> viewModel.togglePrayerUnits(unitIds) },
+            )
         }
     }
 }
