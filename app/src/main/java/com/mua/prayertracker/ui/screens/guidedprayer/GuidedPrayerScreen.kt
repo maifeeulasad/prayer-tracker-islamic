@@ -2,6 +2,7 @@ package com.mua.prayertracker.ui.screens.guidedprayer
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.util.Log
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -39,7 +40,12 @@ import com.google.accompanist.permissions.rememberPermissionState
 import com.google.accompanist.permissions.shouldShowRationale
 import com.mua.prayertracker.camera.CameraSession
 import com.mua.prayertracker.camera.CameraXSession
+import com.mua.prayertracker.camera.PoseFrameAnalyzer
+import com.mua.prayertracker.vision.MoveNetPoseEstimator
+import com.mua.prayertracker.vision.PoseEstimator
+import com.mua.prayertracker.vision.PoseFrame
 import kotlinx.coroutines.launch
+import java.util.concurrent.Executors
 
 /**
  * Milestone 1 of the guided-prayer camera tracker.
@@ -114,6 +120,8 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
     val coroutineScope = rememberCoroutineScope()
 
     val session: CameraSession = remember { CameraXSession(context) }
+    val estimator: PoseEstimator = remember { MoveNetPoseEstimator(context) }
+    val analyzerExecutor = remember { Executors.newSingleThreadExecutor() }
     val previewView = remember {
         PreviewView(context).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
@@ -123,17 +131,50 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
 
     DisposableEffect(lifecycleOwner, previewView) {
         val job = coroutineScope.launch {
-            runCatching { session.start(lifecycleOwner, previewView) }
+            runCatching {
+                estimator.warmUp()
+                val analyzer = PoseFrameAnalyzer(estimator, ::logPose)
+                session.start(
+                    lifecycleOwner = lifecycleOwner,
+                    previewView = previewView,
+                    analyzer = analyzer,
+                    analyzerExecutor = analyzerExecutor,
+                )
+            }.onFailure { Log.e(LOG_TAG, "camera / estimator init failed", it) }
         }
         onDispose {
             job.cancel()
             session.stop()
+            estimator.close()
+            analyzerExecutor.shutdown()
         }
     }
 
     AndroidView(
         factory = { previewView },
         modifier = modifier,
+    )
+}
+
+/**
+ * Milestone 2 only logs pose output to logcat so a developer can see the
+ * pipeline running. The overlay lands in M3, the classifier in M4.
+ */
+private var lastLoggedAt: Long = 0L
+private const val LOG_INTERVAL_MS = 500L
+private const val LOG_TAG = "GuidedPrayerScreen"
+private fun logPose(pose: PoseFrame) {
+    val now = System.currentTimeMillis()
+    if (now - lastLoggedAt < LOG_INTERVAL_MS) return
+    lastLoggedAt = now
+    Log.i(
+        LOG_TAG,
+        "pose ts=${pose.timestampMs} mean=%.2f tracked=%d src=%dx%d".format(
+            pose.meanScore,
+            pose.tracked(),
+            pose.sourceWidth,
+            pose.sourceHeight,
+        ),
     )
 }
 
