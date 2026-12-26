@@ -43,6 +43,7 @@ import com.mua.prayertracker.camera.CameraSession
 import com.mua.prayertracker.camera.CameraXSession
 import com.mua.prayertracker.camera.PoseFrameAnalyzer
 import com.mua.prayertracker.salah.Posture
+import com.mua.prayertracker.salah.StablePostureGate
 import com.mua.prayertracker.vision.MoveNetPoseEstimator
 import com.mua.prayertracker.vision.PoseEstimator
 import com.mua.prayertracker.vision.PoseFrame
@@ -128,11 +129,10 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
     val session: CameraSession = remember { CameraXSession(context) }
     val estimator: PoseEstimator = remember { MoveNetPoseEstimator(context) }
     val classifier: PostureClassifier = remember { RuleBasedPostureClassifier() }
+    val gate = remember { StablePostureGate() }
     val analyzerExecutor = remember { Executors.newSingleThreadExecutor() }
     val poseFlow = remember { MutableStateFlow<PoseFrame?>(null) }
-    val postureFlow = remember {
-        MutableStateFlow(PostureClassifier.Classification(Posture.UNKNOWN, 0f))
-    }
+    val postureFlow = remember { MutableStateFlow(Posture.UNKNOWN) }
     val pose by poseFlow.collectAsState()
     val posture by postureFlow.collectAsState()
     val previewView = remember {
@@ -151,7 +151,11 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
                 val analyzer = PoseFrameAnalyzer(estimator) { frame ->
                     poseFlow.value = frame
                     val features = PostureFeatureExtractor.extract(frame)
-                    postureFlow.value = classifier.classify(features)
+                    val classification = classifier.classify(features)
+                    postureFlow.value = gate.update(
+                        classification.posture,
+                        classification.confidence,
+                    )
                 }
                 session.start(
                     lifecycleOwner = lifecycleOwner,
@@ -180,7 +184,7 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
             modifier = Modifier.fillMaxSize(),
         )
         PostureChip(
-            classification = posture,
+            posture = posture,
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(start = 16.dp, top = 16.dp),
@@ -190,17 +194,16 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
 
 @Composable
 private fun PostureChip(
-    classification: PostureClassifier.Classification,
+    posture: Posture,
     modifier: Modifier = Modifier,
 ) {
-    val label = when (classification.posture) {
-        Posture.UNKNOWN -> "—"
+    val label = when (posture) {
+        Posture.UNKNOWN -> "detecting…"
         Posture.QIYAM -> "Qiyam"
         Posture.RUKU -> "Ruku"
         Posture.SUJOOD -> "Sujood"
         Posture.JALSA -> "Jalsa"
     }
-    val confidence = "%.0f%%".format(classification.confidence * 100f)
     androidx.compose.material3.Surface(
         modifier = modifier,
         color = Color(0xCC000000),
@@ -208,7 +211,7 @@ private fun PostureChip(
         shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
     ) {
         Text(
-            text = "$label · $confidence",
+            text = label,
             style = MaterialTheme.typography.labelLarge,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
         )
