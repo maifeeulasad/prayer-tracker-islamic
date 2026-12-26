@@ -43,6 +43,9 @@ import com.mua.prayertracker.camera.CameraSession
 import com.mua.prayertracker.camera.CameraXSession
 import com.mua.prayertracker.camera.PoseFrameAnalyzer
 import com.mua.prayertracker.salah.Posture
+import com.mua.prayertracker.salah.SalahEvent
+import com.mua.prayertracker.salah.SalahStage
+import com.mua.prayertracker.salah.SalahStateMachine
 import com.mua.prayertracker.salah.StablePostureGate
 import com.mua.prayertracker.vision.MoveNetPoseEstimator
 import com.mua.prayertracker.vision.PoseEstimator
@@ -130,11 +133,25 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
     val estimator: PoseEstimator = remember { MoveNetPoseEstimator(context) }
     val classifier: PostureClassifier = remember { RuleBasedPostureClassifier() }
     val gate = remember { StablePostureGate() }
+    val rakahFlow = remember { MutableStateFlow(0) }
+    val stageFlow = remember { MutableStateFlow(SalahStage.IDLE) }
+    val machine = remember {
+        SalahStateMachine(targetRakahs = DEV_TARGET_RAKAHS) { event ->
+            when (event) {
+                is SalahEvent.RakahCompleted -> rakahFlow.value = event.rakahNumber
+                is SalahEvent.StageChanged -> stageFlow.value = event.to
+                is SalahEvent.SessionCompleted,
+                is SalahEvent.SessionStarted -> Unit
+            }
+        }
+    }
     val analyzerExecutor = remember { Executors.newSingleThreadExecutor() }
     val poseFlow = remember { MutableStateFlow<PoseFrame?>(null) }
     val postureFlow = remember { MutableStateFlow(Posture.UNKNOWN) }
     val pose by poseFlow.collectAsState()
     val posture by postureFlow.collectAsState()
+    val rakah by rakahFlow.collectAsState()
+    val stage by stageFlow.collectAsState()
     val previewView = remember {
         PreviewView(context).apply {
             // FIT_CENTER aligns the preview's content rect with the overlay's
@@ -152,10 +169,12 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
                     poseFlow.value = frame
                     val features = PostureFeatureExtractor.extract(frame)
                     val classification = classifier.classify(features)
-                    postureFlow.value = gate.update(
+                    val gated = gate.update(
                         classification.posture,
                         classification.confidence,
                     )
+                    postureFlow.value = gated
+                    machine.onPosture(gated, frame.timestampMs)
                 }
                 session.start(
                     lifecycleOwner = lifecycleOwner,
@@ -189,8 +208,61 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
                 .align(Alignment.TopStart)
                 .padding(start = 16.dp, top = 16.dp),
         )
+        SessionHud(
+            rakah = rakah,
+            target = DEV_TARGET_RAKAHS,
+            stage = stage,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 16.dp),
+        )
     }
 }
+
+@Composable
+private fun SessionHud(
+    rakah: Int,
+    target: Int,
+    stage: SalahStage,
+    modifier: Modifier = Modifier,
+) {
+    val stageLabel = when (stage) {
+        SalahStage.IDLE -> "Waiting for Qiyam"
+        SalahStage.QIYAM -> "Qiyam"
+        SalahStage.RUKU -> "Ruku"
+        SalahStage.QAUMAH -> "Qaumah"
+        SalahStage.SUJOOD_1 -> "Sujood 1"
+        SalahStage.JALSA_BETWEEN -> "Jalsa (between)"
+        SalahStage.SUJOOD_2 -> "Sujood 2"
+        SalahStage.JALSA_FINAL -> "Jalsa (Tashahhud)"
+        SalahStage.DONE -> "Session complete"
+    }
+    androidx.compose.material3.Surface(
+        modifier = modifier,
+        color = Color(0xCC000000),
+        contentColor = Color.White,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = "Rak'ah $rakah / $target",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                text = stageLabel,
+                style = MaterialTheme.typography.labelSmall,
+            )
+        }
+    }
+}
+
+/**
+ * Hard-coded while we build; a prayer picker lands in M7.
+ */
+private const val DEV_TARGET_RAKAHS: Int = 2
 
 @Composable
 private fun PostureChip(
