@@ -56,6 +56,12 @@ android {
         buildConfig = false
     }
 
+    androidResources {
+        // The .tflite model is mmapped from the APK; compressing it makes
+        // the mapping fail at load.
+        noCompress += "tflite"
+    }
+
     packaging {
         resources {
             // NOTE: do NOT exclude /kotlin/** — kotlin-reflect loads the
@@ -121,4 +127,9 @@ dependencies {
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
+
+    // Play Services TFLite — runtime stays in Google Play services, so no
+    // interpreter native code bundled in the APK (~5 MB saved).
+    implementation(libs.play.services.tflite.java)
+    implementation(libs.play.services.tflite.support)
 }
