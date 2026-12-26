@@ -15,6 +15,7 @@ coroutinesPlayServices = "1.11.0"
 accompanistPermissions = "0.37.3"
 minidb = "0.4.0"
 velvet = "0.1.0"
+cameraX = "1.7.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -38,6 +39,10 @@ coroutines-play-services = { group = "org.jetbrains.kotlinx", name = "kotlinx-co
 accompanist-permissions = { group = "com.google.accompanist", name = "accompanist-permissions", version.ref = "accompanistPermissions" }
 minidb = { group = "com.maifee", name = "minidb", version.ref = "minidb" }
 velvet = { group = "com.maifee.velvet", name = "velvet", version.ref = "velvet" }
+androidx-camera-core = { group = "androidx.camera", name = "camera-core", version.ref = "cameraX" }
+androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "cameraX" }
+androidx-camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "cameraX" }
+androidx-camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "cameraX" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
