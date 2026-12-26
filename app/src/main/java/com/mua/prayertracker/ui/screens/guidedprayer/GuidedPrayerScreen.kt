@@ -38,12 +38,14 @@ import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
 import com.google.accompanist.permissions.shouldShowRationale
+import androidx.compose.runtime.collectAsState
 import com.mua.prayertracker.camera.CameraSession
 import com.mua.prayertracker.camera.CameraXSession
 import com.mua.prayertracker.camera.PoseFrameAnalyzer
 import com.mua.prayertracker.vision.MoveNetPoseEstimator
 import com.mua.prayertracker.vision.PoseEstimator
 import com.mua.prayertracker.vision.PoseFrame
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 
@@ -103,7 +105,7 @@ fun GuidedPrayerScreen(
         }
 
         Text(
-            text = "Guided prayer · viewfinder (milestone 1)",
+            text = "Guided prayer · pose overlay (dev)",
             color = Color.White,
             style = MaterialTheme.typography.labelMedium,
             modifier = Modifier
@@ -122,9 +124,13 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
     val session: CameraSession = remember { CameraXSession(context) }
     val estimator: PoseEstimator = remember { MoveNetPoseEstimator(context) }
     val analyzerExecutor = remember { Executors.newSingleThreadExecutor() }
+    val poseFlow = remember { MutableStateFlow<PoseFrame?>(null) }
+    val pose by poseFlow.collectAsState()
     val previewView = remember {
         PreviewView(context).apply {
-            scaleType = PreviewView.ScaleType.FILL_CENTER
+            // FIT_CENTER aligns the preview's content rect with the overlay's
+            // coordinate space — see PoseOverlay.kt.
+            scaleType = PreviewView.ScaleType.FIT_CENTER
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         }
     }
@@ -133,7 +139,9 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
         val job = coroutineScope.launch {
             runCatching {
                 estimator.warmUp()
-                val analyzer = PoseFrameAnalyzer(estimator, ::logPose)
+                val analyzer = PoseFrameAnalyzer(estimator) { frame ->
+                    poseFlow.value = frame
+                }
                 session.start(
                     lifecycleOwner = lifecycleOwner,
                     previewView = previewView,
@@ -147,36 +155,23 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
             session.stop()
             estimator.close()
             analyzerExecutor.shutdown()
+            poseFlow.value = null
         }
     }
 
-    AndroidView(
-        factory = { previewView },
-        modifier = modifier,
-    )
+    androidx.compose.foundation.layout.Box(modifier = modifier) {
+        AndroidView(
+            factory = { previewView },
+            modifier = Modifier.fillMaxSize(),
+        )
+        PoseOverlay(
+            pose = pose,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
 }
 
-/**
- * Milestone 2 only logs pose output to logcat so a developer can see the
- * pipeline running. The overlay lands in M3, the classifier in M4.
- */
-private var lastLoggedAt: Long = 0L
-private const val LOG_INTERVAL_MS = 500L
 private const val LOG_TAG = "GuidedPrayerScreen"
-private fun logPose(pose: PoseFrame) {
-    val now = System.currentTimeMillis()
-    if (now - lastLoggedAt < LOG_INTERVAL_MS) return
-    lastLoggedAt = now
-    Log.i(
-        LOG_TAG,
-        "pose ts=${pose.timestampMs} mean=%.2f tracked=%d src=%dx%d".format(
-            pose.meanScore,
-            pose.tracked(),
-            pose.sourceWidth,
-            pose.sourceHeight,
-        ),
-    )
-}
 
 @Composable
 private fun PermissionGate(
