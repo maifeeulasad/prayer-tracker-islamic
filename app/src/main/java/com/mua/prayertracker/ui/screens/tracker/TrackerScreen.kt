@@ -18,10 +18,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,6 +44,7 @@ import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
 import com.google.accompanist.permissions.shouldShowRationale
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mua.prayertracker.FeatureFlags
 import com.mua.prayertracker.domain.location.ResolvedLocation
 import com.mua.prayertracker.domain.location.formatDistance
 import com.mua.prayertracker.domain.model.ForbiddenTime
@@ -51,6 +54,7 @@ import com.mua.prayertracker.ui.components.ForbiddenTimeCard
 import com.mua.prayertracker.ui.components.PrayerCard
 import com.mua.prayertracker.ui.components.PrayerClockRing
 import com.mua.prayertracker.ui.components.SectionHeader
+import com.mua.prayertracker.ui.screens.guidedprayer.GuidedPrayerScreen
 import com.mua.prayertracker.ui.theme.GoldenAccent
 import com.mua.prayertracker.ui.theme.IslamicGreen
 import com.mua.prayertracker.ui.viewmodel.PrayerTrackerViewModel
@@ -100,7 +104,9 @@ fun TrackerScreen(
     }
 
     val dateFormat = SimpleDateFormat("EEEE, MMMM d", Locale.getDefault())
+    var guidedPrayerOpen by rememberSaveable { mutableStateOf(false) }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -219,6 +225,29 @@ fun TrackerScreen(
             item {
                 Spacer(modifier = Modifier.height(80.dp))
             }
+        }
+    }
+
+        if (FeatureFlags.GUIDED_PRAYER_CAMERA && !guidedPrayerOpen) {
+            ExtendedFloatingActionButton(
+                onClick = { guidedPrayerOpen = true },
+                icon = {
+                    Icon(
+                        imageVector = Icons.Filled.CameraAlt,
+                        contentDescription = null,
+                    )
+                },
+                text = { Text("Guided prayer") },
+                containerColor = IslamicGreen,
+                contentColor = androidx.compose.ui.graphics.Color.White,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = 16.dp),
+            )
+        }
+
+        if (guidedPrayerOpen) {
+            GuidedPrayerScreen(onClose = { guidedPrayerOpen = false })
         }
     }
 }
