@@ -42,9 +42,13 @@ import androidx.compose.runtime.collectAsState
 import com.mua.prayertracker.camera.CameraSession
 import com.mua.prayertracker.camera.CameraXSession
 import com.mua.prayertracker.camera.PoseFrameAnalyzer
+import com.mua.prayertracker.salah.Posture
 import com.mua.prayertracker.vision.MoveNetPoseEstimator
 import com.mua.prayertracker.vision.PoseEstimator
 import com.mua.prayertracker.vision.PoseFrame
+import com.mua.prayertracker.vision.PostureClassifier
+import com.mua.prayertracker.vision.PostureFeatureExtractor
+import com.mua.prayertracker.vision.RuleBasedPostureClassifier
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
@@ -123,9 +127,14 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
 
     val session: CameraSession = remember { CameraXSession(context) }
     val estimator: PoseEstimator = remember { MoveNetPoseEstimator(context) }
+    val classifier: PostureClassifier = remember { RuleBasedPostureClassifier() }
     val analyzerExecutor = remember { Executors.newSingleThreadExecutor() }
     val poseFlow = remember { MutableStateFlow<PoseFrame?>(null) }
+    val postureFlow = remember {
+        MutableStateFlow(PostureClassifier.Classification(Posture.UNKNOWN, 0f))
+    }
     val pose by poseFlow.collectAsState()
+    val posture by postureFlow.collectAsState()
     val previewView = remember {
         PreviewView(context).apply {
             // FIT_CENTER aligns the preview's content rect with the overlay's
@@ -141,6 +150,8 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
                 estimator.warmUp()
                 val analyzer = PoseFrameAnalyzer(estimator) { frame ->
                     poseFlow.value = frame
+                    val features = PostureFeatureExtractor.extract(frame)
+                    postureFlow.value = classifier.classify(features)
                 }
                 session.start(
                     lifecycleOwner = lifecycleOwner,
@@ -167,6 +178,39 @@ private fun CameraPreview(modifier: Modifier = Modifier) {
         PoseOverlay(
             pose = pose,
             modifier = Modifier.fillMaxSize(),
+        )
+        PostureChip(
+            classification = posture,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(start = 16.dp, top = 16.dp),
+        )
+    }
+}
+
+@Composable
+private fun PostureChip(
+    classification: PostureClassifier.Classification,
+    modifier: Modifier = Modifier,
+) {
+    val label = when (classification.posture) {
+        Posture.UNKNOWN -> "—"
+        Posture.QIYAM -> "Qiyam"
+        Posture.RUKU -> "Ruku"
+        Posture.SUJOOD -> "Sujood"
+        Posture.JALSA -> "Jalsa"
+    }
+    val confidence = "%.0f%%".format(classification.confidence * 100f)
+    androidx.compose.material3.Surface(
+        modifier = modifier,
+        color = Color(0xCC000000),
+        contentColor = Color.White,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+    ) {
+        Text(
+            text = "$label · $confidence",
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
         )
     }
 }
