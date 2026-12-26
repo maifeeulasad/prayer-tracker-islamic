@@ -21,6 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.mua.prayertracker.salah.SalahQuality
+import com.mua.prayertracker.salah.SalahQualityFlag
+import com.mua.prayertracker.salah.SalahQualityReport
 import com.mua.prayertracker.salah.SalahSession
 import com.mua.prayertracker.salah.SalahStage
 
@@ -61,7 +64,10 @@ internal fun GuidedPrayerSummary(
             )
         }
 
-        val rows = postureRows(summary.stageDurationsMs)
+        val report = SalahQuality.report(summary)
+        item { ScoreCard(report) }
+
+        val rows = postureRows(summary.stageDurationsMs, report.postureFlags)
         if (rows.isNotEmpty()) {
             item {
                 Text(
@@ -146,22 +152,87 @@ private fun PostureRow(row: PostureSummaryRow) {
         contentColor = Color.White,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(row.label, style = MaterialTheme.typography.bodyLarge)
-            Text(row.durationText, style = MaterialTheme.typography.bodyMedium)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(row.label, style = MaterialTheme.typography.bodyLarge)
+                Text(row.durationText, style = MaterialTheme.typography.bodyMedium)
+            }
+            if (row.flagText != null) {
+                Text(
+                    row.flagText,
+                    color = Color(0xFFFFCC80),
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
         }
     }
 }
 
-internal data class PostureSummaryRow(val label: String, val durationText: String)
+@Composable
+private fun ScoreCard(report: SalahQualityReport) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color(0xFF1C2630),
+        contentColor = Color.White,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                "Camera observations · overall ${report.overallScore} / 100",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(8.dp))
+            ScoreLine("Timing", report.timingScore)
+            ScoreLine("Completion", report.completionScore)
+            ScoreLine(
+                "Detection confidence",
+                report.detectionScore,
+                fallback = "no frames measured",
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "These numbers describe what the camera could see, not whether " +
+                    "your prayer was accepted.",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.7f),
+            )
+        }
+    }
+}
 
-internal fun postureRows(durationsMs: Map<SalahStage, Long>): List<PostureSummaryRow> =
+@Composable
+private fun ScoreLine(label: String, value: Int?, fallback: String = "—") {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            if (value == null) fallback else "$value / 100",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+}
+
+internal data class PostureSummaryRow(
+    val label: String,
+    val durationText: String,
+    val flagText: String? = null,
+)
+
+internal fun postureRows(
+    durationsMs: Map<SalahStage, Long>,
+    flagsByStage: Map<SalahStage, List<SalahQualityFlag>> = emptyMap(),
+): List<PostureSummaryRow> =
     SalahStage.entries
         .filter { it != SalahStage.IDLE && it != SalahStage.DONE }
         .mapNotNull { stage ->
@@ -170,8 +241,16 @@ internal fun postureRows(durationsMs: Map<SalahStage, Long>): List<PostureSummar
             else PostureSummaryRow(
                 label = stageLabel(stage),
                 durationText = formatDuration(ms),
+                flagText = flagsByStage[stage]?.let { flags ->
+                    flags.joinToString(" · ") { flagText(it) }.ifBlank { null }
+                },
             )
         }
+
+private fun flagText(flag: SalahQualityFlag): String = when (flag) {
+    SalahQualityFlag.TOO_SHORT -> "shorter than typical"
+    SalahQualityFlag.UNUSUALLY_LONG -> "unusually long"
+}
 
 private fun stageLabel(stage: SalahStage): String = when (stage) {
     SalahStage.IDLE -> "Idle"

@@ -46,10 +46,21 @@ class SalahSession(
         }
     }
 
+    private var confidenceSum: Double = 0.0
+    private var confidenceSamples: Int = 0
+
     val rakahsCompleted: Int get() = machine.rakahsCompleted
     val stage: SalahStage get() = machine.stage
     val events: List<SalahEvent> get() = _events.toList()
     val isFinished: Boolean get() = finished
+
+    /**
+     * Running mean of per-frame classifier confidence seen between
+     * [start] and [end]. Returns `null` if no confidence was recorded.
+     */
+    val meanFrameConfidence: Float?
+        get() = if (confidenceSamples == 0) null
+        else (confidenceSum / confidenceSamples).toFloat()
 
     /** Begin accepting postures. Idempotent. */
     fun start() {
@@ -61,6 +72,18 @@ class SalahSession(
     fun onPosture(posture: Posture, atMs: Long = now()) {
         if (!started || finished) return
         machine.onPosture(posture, atMs)
+    }
+
+    /**
+     * Record the per-frame classifier confidence. Independent of posture
+     * so a frame below the gate's threshold still counts toward the
+     * mean. No-op outside the started-but-not-finished window.
+     */
+    fun observeFrameConfidence(confidence: Float) {
+        if (!started || finished) return
+        if (confidence.isNaN()) return
+        confidenceSum += confidence.coerceIn(0f, 1f)
+        confidenceSamples++
     }
 
     /**
@@ -81,6 +104,7 @@ class SalahSession(
             stageDurationsMs = _stageDurationsMs.toMap(),
             events = _events.toList(),
             endedAt = atMs,
+            meanFrameConfidence = meanFrameConfidence,
         )
     }
 
@@ -90,6 +114,7 @@ class SalahSession(
         val stageDurationsMs: Map<SalahStage, Long>,
         val events: List<SalahEvent>,
         val endedAt: Long,
+        val meanFrameConfidence: Float? = null,
     ) {
         val reachedTarget: Boolean get() = rakahsCompleted >= prayer.targetRakahs
     }

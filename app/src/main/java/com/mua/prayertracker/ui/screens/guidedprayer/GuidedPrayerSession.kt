@@ -94,6 +94,7 @@ internal fun GuidedPrayerSession(
                     val classification = classifier.classify(features)
                     val gated = gate.update(classification.posture, classification.confidence)
                     postureFlow.value = gated
+                    session.observeFrameConfidence(classification.confidence)
                     session.onPosture(gated, frame.timestampMs)
                     stageFlow.value = session.stage
                     rakahFlow.value = session.rakahsCompleted
